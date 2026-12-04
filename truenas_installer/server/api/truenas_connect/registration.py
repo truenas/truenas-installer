@@ -1,7 +1,7 @@
 import asyncio
 import time
 
-import jwt
+from truenas_connect_utils.config import decode_and_validate_token
 from truenas_connect_utils.exceptions import CallError
 from truenas_connect_utils.finalize import FinalizeResult, classify_finalize_response
 from truenas_connect_utils.request import call
@@ -42,12 +42,9 @@ async def finalize_registration():
         token = status['response']['token']
         decoded_token: dict = {}
         try:
-            decoded_token = jwt.decode(token, options={'verify_signature': False})
-        except jwt.exceptions.DecodeError:
-            error = 'Invalid JWT token received from TNC'
-        else:
-            if diff := {'account_id', 'system_id'} - set(decoded_token):
-                error = f'JWT token does not contain required fields: {diff!r}'
+            decoded_token = decode_and_validate_token(token)
+        except ValueError as e:
+            error = str(e)
 
         if error:
             update_tnc_config(config | {
