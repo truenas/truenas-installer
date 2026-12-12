@@ -1,4 +1,5 @@
 import asyncio
+import dataclasses
 import errno
 import time
 import uuid
@@ -26,17 +27,16 @@ async def tnc_config(context):
     return get_tnc_config()
 
 
-@method({
-    'type': 'object',
-    'properties': {
-        'enabled': {'type': 'boolean'},
-        'account_service_base_url': {'type': 'string'},
-        'leca_service_base_url': {'type': 'string'},
-        'heartbeat_service_base_url': {'type': 'string'},
-        'tnc_base_url': {'type': 'string'},
-    },
-    'required': ['enabled'],
-}, TNC_CONFIG_SCHEMA)
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class ConfigureTNCParams:
+    enabled: bool
+    account_service_base_url: str = ''
+    leca_service_base_url: str = ''
+    heartbeat_service_base_url: str = ''
+    tnc_base_url: str = ''
+
+
+@method(ConfigureTNCParams, TNC_CONFIG_SCHEMA)
 async def configure_tnc(context, data):
     """
     Enable and configure TrueNAS Connect.

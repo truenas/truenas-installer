@@ -3,9 +3,8 @@ from dataclasses import dataclass
 import errno
 import logging
 
+from truenas_installer.params import parse
 from truenas_installer.server.error import Error
-
-from jsonschema import validate, ValidationError
 
 logger = logging.getLogger(__name__)
 
@@ -21,9 +20,9 @@ class Context:
 
 
 class Method:
-    def __init__(self, name, schema, result_schema, fn):
+    def __init__(self, name, params, result_schema, fn):
         self.name = name
-        self.schema = schema
+        self.params = params
         self.result_schema = result_schema
         self.fn = fn
         self.server = None
@@ -31,14 +30,14 @@ class Method:
     async def call(self, rpc_request, *args):
         args = (Context(self.server, rpc_request),)
 
-        if self.schema is not None:
+        if self.params is not None:
             if len(rpc_request.args) != 1:
                 raise Error(f"1 parameter required, found {len(rpc_request.args)}", errno.EINVAL)
 
             param = rpc_request.args[0]
             try:
-                validate(param, self.schema)
-            except ValidationError as e:
+                parse(self.params, param)
+            except ValueError as e:
                 raise Error(str(e), errno.EINVAL)
 
             args += (param,)
@@ -49,14 +48,14 @@ class Method:
         return await self.fn(*args)
 
 
-def method(schema, result_schema):
+def method(params, result_schema):
     def wrapper(fn):
         name = fn.__name__
 
         if name in methods:
             raise RuntimeError(f"Method {name!r} is already registered")
 
-        methods[name] = Method(name, schema, result_schema, fn)
+        methods[name] = Method(name, params, result_schema, fn)
         return fn
 
     return wrapper
