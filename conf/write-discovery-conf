@@ -1,0 +1,27 @@
+#!/bin/sh
+# Writes the truenas-discoveryd config on the installer ISO, which has no
+# middleware to write it. truenas-discoveryd runs this before it starts.
+#
+# Only mDNS is enabled. It answers for the system hostname
+# (truenas-installer.local), which the TrueNAS Connect UI and index.html use
+# to reach the installer. It runs on every interface the system has when the
+# daemon starts, except lo.
+set -e
+
+interfaces=
+for path in /sys/class/net/*; do
+    name=${path##*/}
+    # Entries that are not directories, such as bonding_masters, are not interfaces
+    if [ "$name" != lo ] && [ -d "$path" ]; then
+        interfaces="${interfaces:+$interfaces, }$name"
+    fi
+done
+
+mkdir -p /etc/truenas-discovery
+cat > /etc/truenas-discovery/truenas-discoveryd.conf <<EOF
+[discovery]
+interfaces = $interfaces
+
+[mdns]
+enabled = true
+EOF
