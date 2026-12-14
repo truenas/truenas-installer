@@ -43,7 +43,7 @@ async def adopt(context):
     return access_key
 
 
-@method({"type": "string"}, None)
+@method(str, None)
 async def authenticate(context, key):
     """
     Authenticate the connection on the “adopted” system.

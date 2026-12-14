@@ -1,5 +1,6 @@
 import asyncio
 import copy
+import dataclasses
 import errno
 import functools
 
@@ -16,72 +17,55 @@ from truenas_installer.server.method import method
 __all__ = ["install"]
 
 
-@method({
-    "type": "object",
-    "required": ["disks", "set_pmbr", "authentication"],
-    "additionalProperties": False,
-    "properties": {
-        "wipe_disks": {
-            "type": "array",
-            "items": {"type": "string"},
-        },
-        "disks": {
-            "type": "array",
-            "items": {"type": "string"},
-        },
-        "set_pmbr": {"type": "boolean"},
-        "authentication": {
-            "type": ["object", "null"],
-            "required": ["username", "password"],
-            "additionalProperties": False,
-            "properties": {
-                "username": {
-                    "type": "string",
-                    "enum": ["truenas_admin", "root"],
-                },
-                "password": {
-                    "type": "string",
-                    "minLength": 6,
-                },
-            },
-        },
-        "post_install": {
-            "type": "object",
-            "additionalProperties": False,
-            "properties": {
-                "network_interfaces": {
-                    "type": "array",
-                    "items": {
-                        "type": "object",
-                        "required": ["name"],
-                        "additionalProperties": False,
-                        "properties": {
-                            "name": {"type": "string"},
-                            "aliases": {
-                                "type": "array",
-                                "items": {
-                                    "type": "object",
-                                    "required": ["type", "address", "netmask"],
-                                    "additionalProperties": False,
-                                    "properties": {
-                                        "type": {"type": "string"},
-                                        "address": {"type": "string"},
-                                        "netmask": {"type": "integer"},
-                                    },
-                                },
-                            },
-                            "ipv4_dhcp": {"type": "boolean"},
-                            "ipv6_auto": {"type": "boolean"},
-                        },
-                    },
-                },
-            },
-        },
-    },
-}, None)
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class Authentication:
+    username: str
+    password: str
+
+    def __post_init__(self):
+        if self.username not in ("truenas_admin", "root"):
+            raise ValueError("params.authentication.username must be truenas_admin or root")
+
+        if len(self.password) < 6:
+            raise ValueError("params.authentication.password must be at least 6 characters long")
+
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class Alias:
+    type: str
+    address: str
+    netmask: int
+
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class NetworkInterface:
+    name: str
+    aliases: list[Alias] = dataclasses.field(default_factory=list)
+    ipv4_dhcp: bool = False
+    ipv6_auto: bool = False
+
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class PostInstall:
+    network_interfaces: list[NetworkInterface] = dataclasses.field(default_factory=list)
+
+
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class InstallParams:
+    disks: list[str]
+    set_pmbr: bool
+    authentication: Authentication | None
+    wipe_disks: list[str] = dataclasses.field(default_factory=list)
+    post_install: PostInstall = dataclasses.field(default_factory=PostInstall)
+
+
+@method(InstallParams, None)
 async def install(context, params):
     """
     Performs system installation.
+
+    `authentication.username` must be `truenas_admin` or `root`. `authentication.password` must be at least 6
+    characters long.
     """
     disks = {disk.name: disk for disk in await list_disks()}
 
