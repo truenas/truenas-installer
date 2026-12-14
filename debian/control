@@ -17,7 +17,7 @@ Package: python3-truenas-installer
 Architecture: all
 Depends: ${misc:Depends},
          ${python3:Depends},
-         avahi-daemon,
+         python3-truenas-pydiscovery,
          dialog,
          gdisk,
          nginx,
