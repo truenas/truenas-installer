@@ -1,4 +1,5 @@
 from truenas_connect_utils.acme import create_cert
+from truenas_connect_utils.exceptions import CallError
 from truenas_connect_utils.hostname import register_update_ips
 
 from truenas_installer.network_interfaces import get_available_ip_addresses
@@ -14,6 +15,9 @@ async def finalize_steps_after_registration() -> dict:
     detected_ips = await get_available_ip_addresses()
     all_ips = detected_ips['ipv4'] + detected_ips['ipv6']
     resp = await register_update_ips(tnc_config, all_ips, True)
+    if resp['error']:
+        raise CallError(f'Failed to update TNC hostname configuration: {resp["error"]}')
+
     cert_details = await create_cert(tnc_config, resp['response'] or {})
     return update_tnc_config({
         'csr_public_key': cert_details['csr'],
