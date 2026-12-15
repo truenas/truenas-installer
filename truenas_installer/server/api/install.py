@@ -1,10 +1,8 @@
-import asyncio
 import copy
 import dataclasses
 import errno
 import functools
 
-from aiohttp_rpc.protocol import JsonRpcRequest
 
 from truenas_installer.disks import list_disks
 from truenas_installer.exception import InstallError
@@ -100,12 +98,4 @@ async def install(context, params):
 
 
 def callback(server, progress, message):
-    request = server.json_serialize(
-        JsonRpcRequest(
-            "installation_progress",
-            params=[{"progress": progress, "message": message}]
-        ).dump()
-    )
-
-    for other in server.rcp_websockets:
-        asyncio.ensure_future(other.send_str(request))
+    server.notify("installation_progress", {"progress": progress, "message": message})

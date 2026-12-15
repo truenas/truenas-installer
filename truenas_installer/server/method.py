@@ -16,7 +16,7 @@ methods = {}
 @dataclass
 class Context:
     server: object
-    rpc_request: object
+    connection: object
 
 
 class Method:
@@ -25,16 +25,18 @@ class Method:
         self.params = params
         self.result_schema = result_schema
         self.fn = fn
-        self.server = None
 
-    async def call(self, rpc_request, *args):
-        args = (Context(self.server, rpc_request),)
+    async def call(self, context, params):
+        if not isinstance(params, list):
+            raise Error("Parameters must be a list", errno.EINVAL)
+
+        args = (context,)
 
         if self.params is not None:
-            if len(rpc_request.args) != 1:
-                raise Error(f"1 parameter required, found {len(rpc_request.args)}", errno.EINVAL)
+            if len(params) != 1:
+                raise Error(f"1 parameter required, found {len(params)}", errno.EINVAL)
 
-            param = rpc_request.args[0]
+            param = params[0]
             try:
                 parse(self.params, param)
             except ValueError as e:
@@ -42,8 +44,8 @@ class Method:
 
             args += (param,)
         else:
-            if len(rpc_request.args) != 0:
-                raise Error(f"0 parameters required, found {len(rpc_request.args)}", errno.EINVAL)
+            if len(params) != 0:
+                raise Error(f"0 parameters required, found {len(params)}", errno.EINVAL)
 
         return await self.fn(*args)
 
