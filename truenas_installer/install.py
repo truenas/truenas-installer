@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 from typing import Callable
 
-from truenas_pydisk.block import read_geometry, reread_partitions, wipe_partitions, wipe_quick
+from truenas_pydisk.block import open_disk, read_geometry, reread_partitions, wipe_partitions, wipe_quick
 from truenas_pydisk.gpt import boot_disk_table, write_gpt
 
 from .disks import Disk
@@ -72,12 +72,9 @@ async def wipe_disk(disk: Disk, callback: Callable):
 
 
 def wipe_device(device: str):
-    fd = os.open(device, os.O_RDWR | os.O_EXCL)
-    try:
+    with open_disk(device) as fd:
         wipe_quick(fd, read_geometry(fd).logical_block_size)
         reread_partitions(fd)
-    finally:
-        os.close(fd)
 
 
 async def format_disk(disk: Disk, set_pmbr: bool, callback: Callable):
@@ -103,15 +100,12 @@ async def format_disk(disk: Disk, set_pmbr: bool, callback: Callable):
 def partition_boot_disk(device: str, set_pmbr: bool):
     # A BIOS boot partition, an EFI partition (even if not used, it allows the user to switch to UEFI later) and
     # the boot pool partition. Zeros at the start and the end of each new partition remove old signatures.
-    fd = os.open(device, os.O_RDWR | os.O_EXCL)
-    try:
+    with open_disk(device) as fd:
         geometry = read_geometry(fd)
         table = boot_disk_table(geometry)
         write_gpt(fd, geometry, table, pmbr_boot=set_pmbr)
         wipe_partitions(fd, geometry.logical_block_size, table.partitions)
         reread_partitions(fd)
-    finally:
-        os.close(fd)
 
 
 async def create_boot_pool(devices):
