@@ -1,15 +1,14 @@
 import errno
 import secrets
-import typing
-
-from aiohttp_rpc import errors, protocol
+import weakref
 
 from truenas_installer.server.error import Error
 from truenas_installer.server.method import method
 
-__all__ = ["is_adopted", "adopt", "authenticate"]
+__all__ = ["is_adopted", "adopt", "authenticate", "needs_authentication"]
 
 access_key = None
+authenticated_connections = weakref.WeakSet()
 
 
 @method(None, {"type": "boolean"})
@@ -38,7 +37,7 @@ async def adopt(context):
 
     access_key = secrets.token_urlsafe(32)
 
-    setattr(context.rpc_request.context["http_request"], "_authenticated", True)
+    authenticated_connections.add(context.connection)
 
     return access_key
 
@@ -57,22 +56,14 @@ async def authenticate(context, key):
     if key != access_key:
         raise Error("Invalid access key", errno.EINVAL)
 
-    setattr(context.rpc_request.context["http_request"], "_authenticated", True)
+    authenticated_connections.add(context.connection)
 
     return True
 
 
-async def adoption_middleware(request: protocol.JsonRpcRequest, handler: typing.Callable) -> protocol.JsonRpcResponse:
-    if access_key is not None:
-        if not (
-            request.method_name in ["is_adopted", "authenticate"] or
-            getattr(request.context["http_request"], "_authenticated", False)
-        ):
-            return protocol.JsonRpcResponse(
-                id=request.id,
-                jsonrpc=request.jsonrpc,
-                error=errors.InvalidParams("You must authenticate before making this call",
-                                           data={"errno": errno.EACCES}),
-            )
-
-    return await handler(request)
+def needs_authentication(method_name, connection):
+    return (
+        access_key is not None and
+        method_name not in ["is_adopted", "authenticate"] and
+        connection not in authenticated_connections
+    )
