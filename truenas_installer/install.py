@@ -5,6 +5,9 @@ import subprocess
 import tempfile
 from typing import Callable
 
+from truenas_pydisk.block import open_disk, read_geometry, reread_partitions, wipe_partitions, wipe_quick
+from truenas_pydisk.gpt import boot_disk_table, write_gpt
+
 from .disks import Disk
 from .exception import InstallError
 from .lock import installation_lock
@@ -62,29 +65,30 @@ async def wipe_disk(disk: Disk, callback: Callable):
             callback(0, f"Warning: unable to wipe ZFS label from {zfs_member.name}: {result.stderr.rstrip()}")
         pass
 
-    if (result := await run(["wipefs", "-a", disk.device], check=False)).returncode != 0:
-        callback(0, f"Warning: unable to wipe partition table for {disk.name}: {result.stderr.rstrip()}")
+    try:
+        await asyncio.to_thread(wipe_device, disk.device)
+    except OSError as e:
+        callback(0, f"Warning: unable to wipe partition table for {disk.name}: {e}")
 
-    await run(["sgdisk", "-Z", disk.device], check=False)
+
+def wipe_device(device: str):
+    with open_disk(device) as fd:
+        wipe_quick(fd, read_geometry(fd).logical_block_size)
+        reread_partitions(fd)
 
 
 async def format_disk(disk: Disk, set_pmbr: bool, callback: Callable):
     await wipe_disk(disk, callback)
 
-    # Create BIOS boot partition
-    await run(["sgdisk", "-a4096", "-n1:0:+1024K", "-t1:EF02", "-A1:set:2", disk.device])
-
-    # Create EFI partition (Even if not used, allows user to switch to UEFI later)
-    await run(["sgdisk", "-n2:0:+524288K", "-t2:EF00", disk.device])
-
-    # Create data partition
-    await run(["sgdisk", "-n3:0:0", "-t3:BF01", disk.device])
+    try:
+        await asyncio.to_thread(partition_boot_disk, disk.device, set_pmbr)
+    except (OSError, ValueError) as e:
+        raise InstallError(f"Unable to partition {disk.name}: {e}")
 
     # Bad hardware is bad, but we've seen a few users
-    # state that by the time we run `parted` command
-    # down below OR the caller of this function tries
-    # to do something with the partition(s), they won't
-    # be present. This is almost _exclusively_ related
+    # state that by the time the caller of this function
+    # tries to do something with the partition(s), they
+    # won't be present. This is almost _exclusively_ related
     # to bad hardware, but we will wait up to 30 seconds
     # for the partitions to show up in sysfs.
     disk_parts = await get_partitions(disk.device, [1, 2, 3], tries=30)
@@ -92,8 +96,16 @@ async def format_disk(disk: Disk, set_pmbr: bool, callback: Callable):
         if part_device is None:
             raise InstallError(f"Failed to find partition number {partnum} on {disk.name}")
 
-    if set_pmbr:
-        await run(["parted", "-s", disk.device, "disk_set", "pmbr_boot", "on"], check=False)
+
+def partition_boot_disk(device: str, set_pmbr: bool):
+    # A BIOS boot partition, an EFI partition (even if not used, it allows the user to switch to UEFI later) and
+    # the boot pool partition. Zeros at the start and the end of each new partition remove old signatures.
+    with open_disk(device) as fd:
+        geometry = read_geometry(fd)
+        table = boot_disk_table(geometry)
+        write_gpt(fd, geometry, table, pmbr_boot=set_pmbr)
+        wipe_partitions(fd, geometry.logical_block_size, table.partitions)
+        reread_partitions(fd)
 
 
 async def create_boot_pool(devices):
