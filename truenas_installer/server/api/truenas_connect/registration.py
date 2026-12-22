@@ -2,7 +2,7 @@ import asyncio
 import time
 
 from truenas_connect_utils.config import decode_and_validate_token
-from truenas_connect_utils.exceptions import CallError
+from truenas_connect_utils.exceptions import CallError, UnauthorizedError
 from truenas_connect_utils.finalize import FinalizeResult, classify_finalize_response
 from truenas_connect_utils.request import call
 from truenas_connect_utils.urls import get_registration_finalization_uri
@@ -22,8 +22,12 @@ async def poll_once(config: dict) -> dict:
 async def finalize_registration():
     config = get_tnc_config()
     while time.time() < config['claim_token_expiration']:
-        status = await poll_once(config)
-        result, description = classify_finalize_response(status)
+        try:
+            status = await poll_once(config)
+        except UnauthorizedError as e:
+            result, description = FinalizeResult.TERMINAL, str(e)
+        else:
+            result, description = classify_finalize_response(status)
 
         if result is FinalizeResult.RETRY:
             await asyncio.sleep(60)
